@@ -140,3 +140,6 @@ dist
 
 # disable files
 *.d
+
+# macos
+.DS_Store

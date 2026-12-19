@@ -87,12 +87,17 @@ async function checkHealth(template, env) {
 
   const now = Date.now();
 
-  const cached = cache.get(template);
+  let url;
+  try {
+    url = new URL(template);
+  } catch {
+    return false;
+  }
+
+  const cached = cache.get(url.origin);
   if (cached && (now - cached.timestamp < CACHE_TTL)) return cached.healthy;
 
   try {
-    const url = new URL(template);
-
     const controller = new AbortController();
 
     const timeout = setTimeout(() => controller.abort(), HEALTH_TIMEOUT);
@@ -105,19 +110,37 @@ async function checkHealth(template, env) {
 
     clearTimeout(timeout);
 
-    const healthy = response?.status === 200;
+    const healthy = response?.status < 400;
 
-    cache.set(template, { healthy, timestamp: now });
+    cache.set(url.origin, { healthy, timestamp: now });
 
     return healthy;
   } catch {
-    cache.set(template, { healthy: false, timestamp: now });
+    cache.set(url.origin, { healthy: false, timestamp: now });
 
     return false;
   }
 }
 
-async function getEngine(input, env, domain) {
+function expand(template, instances, domain) {
+  template = template.replaceAll("{domain}", domain);
+
+  if (!template.includes("{host}")) {
+    if (!template.includes("://")) throw new Error(`Invalid endpoint "${template}" — use {host}/web?s=%s`);
+    return [template];
+  }
+
+  const hosts = (instances || "")
+    .split(",")
+    .map(host => host.trim().replaceAll("{domain}", domain).replace(/\/+$/, ""))
+    .filter(Boolean);
+
+  if (!hosts.length) throw new Error("Instance list is empty — set DEFAULT_INSTANCES (or SEARCH_INSTANCES / COMPLETE_INSTANCES)");
+
+  return hosts.map(host => template.replaceAll("{host}", host));
+}
+
+async function getEngine(input, instances, env, domain) {
   let templates = input;
 
   if (typeof templates === "string") {
@@ -126,9 +149,9 @@ async function getEngine(input, env, domain) {
     } catch {}
   }
 
-  if (!Array.isArray(templates)) return templates.replaceAll("{domain}", domain);
+  if (!Array.isArray(templates)) templates = [templates];
 
-  templates = templates.map(t => t.replaceAll("{domain}", domain));
+  templates = templates.flatMap(t => expand(t, instances, domain));
 
   const checks = templates.map(template => checkHealth(template, env).then(healthy => ({ template, healthy })));
 
@@ -153,7 +176,11 @@ export default {
       const custom = context.searchParams.get("s");
       const encoded = encodeURIComponent(search || "");
 
-      const target = new URL(path === "/s" ? resolve(search) || fill(custom || await getEngine(env.DEFAULT_SEARCH, env, domain), encoded) : fill(custom || await getEngine(env.DEFAULT_COMPLETE, env, domain), encoded));
+      const instances = path === "/s"
+        ? (env.SEARCH_INSTANCES ?? env.DEFAULT_INSTANCES)
+        : (env.COMPLETE_INSTANCES ?? env.DEFAULT_INSTANCES);
+
+      const target = new URL(path === "/s" ? resolve(search) || fill(custom || await getEngine(env.DEFAULT_SEARCH, instances, env, domain), encoded) : fill(custom || await getEngine(env.DEFAULT_COMPLETE, instances, env, domain), encoded));
 
       for (const [key, value] of context.searchParams) {
         if (key !== "q" && key !== "s") target.searchParams.set(key, value);
