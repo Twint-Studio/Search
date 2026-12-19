@@ -3,9 +3,11 @@
   "version": "1.5.0",
   "description": "An add-on for any search engine that adds Kagi's bang system.",
   "main": "index.js",
+  "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler publish"
+    "deploy": "wrangler publish",
+    "test": "node --test"
   },
   "keywords": [],
   "author": "",

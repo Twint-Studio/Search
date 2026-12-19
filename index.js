@@ -1,4 +1,4 @@
-import engines from "./assets/engines.json";
+import engines from "./assets/engines.json" with { type: "json" };
 
 const bangs = new Map(engines.flatMap(e => [e.t, ...(e.ts || [])].map(bang => [bang, { url: e.u, domain: e.d, subs: new Map(e.sb?.map(sb => [sb.b, sb])), fmt: e.fmt || [] }])));
 
@@ -127,17 +127,38 @@ function expand(template, instances, domain) {
 
   if (!template.includes("{host}")) {
     if (!template.includes("://")) throw new Error(`Invalid endpoint "${template}" — use {host}/web?s=%s`);
-    return [template];
+    return [{ url: template, weight: 1 }];
   }
 
   const hosts = (instances || "")
     .split(",")
     .map(host => host.trim().replaceAll("{domain}", domain).replace(/\/+$/, ""))
-    .filter(Boolean);
+    .filter(Boolean)
+    .map(host => {
+      const weighted = host.match(/^(.*)=(\d+)$/);
+      return weighted ? { host: weighted[1], weight: Math.max(1, Number(weighted[2])) } : { host, weight: 1 };
+    });
 
   if (!hosts.length) throw new Error("Instance list is empty — set DEFAULT_INSTANCES (or SEARCH_INSTANCES / COMPLETE_INSTANCES)");
 
-  return hosts.map(host => template.replaceAll("{host}", host));
+  return hosts.map(({ host, weight }) => ({ url: template.replaceAll("{host}", host), weight }));
+}
+
+function pick(endpoints, mode, count) {
+  if (mode === "random" || mode === "weighted" || mode === "ordered") {
+    const weights = endpoints.map((endpoint, index) => {
+      if (mode === "random") return 1;
+      if (mode === "ordered") return count - endpoint.index;
+      return endpoint.weight;
+    });
+    let n = Math.random() * weights.reduce((sum, weight) => sum + weight, 0);
+
+    for (let i = 0; i < endpoints.length; i++) {
+      if ((n -= weights[i]) < 0) return endpoints[i];
+    }
+  }
+
+  return endpoints[0];
 }
 
 async function getEngine(input, instances, env, domain) {
@@ -151,16 +172,14 @@ async function getEngine(input, instances, env, domain) {
 
   if (!Array.isArray(templates)) templates = [templates];
 
-  templates = templates.flatMap(t => expand(t, instances, domain));
+  templates = templates.flatMap(t => expand(t, instances, domain)).map((endpoint, index) => ({ ...endpoint, index }));
 
-  const checks = templates.map(template => checkHealth(template, env).then(healthy => ({ template, healthy })));
+  const checks = templates.map(async ({ url, weight, index }) => ({ url, weight, index, healthy: await checkHealth(url, env) }));
 
-  const results = await Promise.all(checks);
+  const healthy = (await Promise.all(checks)).filter(result => result.healthy);
+  if (!healthy.length) return templates[templates.length - 1].url;
 
-  const healthy = results.find(result => result.healthy);
-  if (healthy) return healthy.template;
-
-  return templates[templates.length - 1];
+  return pick(healthy, env.BALANCE_MODE, templates.length).url;
 }
 
 export default {

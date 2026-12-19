@@ -4,9 +4,11 @@ compatibility_date = "2025-04-02"
 routes = [{ pattern = "search.twint.pp.ua", custom_domain = true }]
 
 [vars]
-DEFAULT_INSTANCES = "https://6get.{domain},https://4get.{domain},https://7get.{domain},https://8get.{domain},https://5get.{domain}"
+DEFAULT_INSTANCES = "https://6get.{domain}=10,https://4get.{domain}=7,https://7get.{domain}=6,https://8get.{domain}=5,https://9get.{domain}=4,https://5get.{domain}=3"
 DEFAULT_SEARCH = "{host}/web?s=%s"
 DEFAULT_COMPLETE = "{host}/api/v1/ac?s=%s&scraper=auto"
+# failover (first healthy, default) | random (uniform) | weighted (by =N suffix, e.g. https://host=3) | ordered (by list position, first=N)
+BALANCE_MODE = "weighted"
 CACHE_TTL = "60000"
 HEALTH_TIMEOUT = "2000"
 
