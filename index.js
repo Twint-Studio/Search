@@ -161,7 +161,14 @@ function pick(endpoints, mode, count) {
   return endpoints[0];
 }
 
-async function getEngine(input, instances, env, domain) {
+async function select(endpoints, env) {
+  const checks = endpoints.map(async ({ url, weight, index }) => ({ url, weight, index, healthy: await checkHealth(url, env) }));
+
+  const healthy = (await Promise.all(checks)).filter(result => result.healthy);
+  return healthy.length ? pick(healthy, env.BALANCE_MODE, endpoints.length).url : null;
+}
+
+async function getEngine(input, instances, fallbacks, env, domain) {
   let templates = input;
 
   if (typeof templates === "string") {
@@ -172,14 +179,19 @@ async function getEngine(input, instances, env, domain) {
 
   if (!Array.isArray(templates)) templates = [templates];
 
-  templates = templates.flatMap(t => expand(t, instances, domain)).map((endpoint, index) => ({ ...endpoint, index }));
+  const endpoints = templates.flatMap(t => expand(t, instances, domain)).map((endpoint, index) => ({ ...endpoint, index }));
 
-  const checks = templates.map(async ({ url, weight, index }) => ({ url, weight, index, healthy: await checkHealth(url, env) }));
+  const selected = await select(endpoints, env);
+  if (selected) return selected;
 
-  const healthy = (await Promise.all(checks)).filter(result => result.healthy);
-  if (!healthy.length) return templates[templates.length - 1].url;
+  if (fallbacks?.trim()) {
+    const backup = templates.flatMap(t => expand(t, fallbacks, domain)).map((endpoint, index) => ({ ...endpoint, index }));
 
-  return pick(healthy, env.BALANCE_MODE, templates.length).url;
+    const fallback = await select(backup, env);
+    if (fallback) return fallback;
+  }
+
+  return endpoints[endpoints.length - 1].url;
 }
 
 export default {
@@ -199,7 +211,15 @@ export default {
         ? (env.SEARCH_INSTANCES ?? env.DEFAULT_INSTANCES)
         : (env.COMPLETE_INSTANCES ?? env.DEFAULT_INSTANCES);
 
-      const target = new URL(path === "/s" ? resolve(search) || fill(custom || await getEngine(env.DEFAULT_SEARCH, instances, env, domain), encoded) : fill(custom || await getEngine(env.DEFAULT_COMPLETE, instances, env, domain), encoded));
+      const fallbacks = path === "/s"
+        ? (env.SEARCH_FALLBACK_INSTANCES ?? env.FALLBACK_INSTANCES)
+        : (env.COMPLETE_FALLBACK_INSTANCES ?? env.FALLBACK_INSTANCES);
+
+      const engine = path === "/s"
+        ? resolve(search) || fill(custom || await getEngine(env.DEFAULT_SEARCH, instances, fallbacks, env, domain), encoded)
+        : fill(custom || await getEngine(env.DEFAULT_COMPLETE, instances, fallbacks, env, domain), encoded);
+
+      const target = new URL(engine);
 
       for (const [key, value] of context.searchParams) {
         if (key !== "q" && key !== "s") target.searchParams.set(key, value);

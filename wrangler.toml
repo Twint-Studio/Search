@@ -4,12 +4,23 @@ compatibility_date = "2025-04-02"
 routes = [{ pattern = "search.twint.pp.ua", custom_domain = true }]
 
 [vars]
-DEFAULT_INSTANCES = "https://6get.{domain}=10,https://4get.{domain}=7,https://7get.{domain}=6,https://8get.{domain}=5,https://9get.{domain}=4,https://5get.{domain}=3"
+# Upstream 4get instances, comma-separated, with optional =weight (see BALANCE_MODE); {domain} expands to this Worker's parent domain.
+# SEARCH_INSTANCES / COMPLETE_INSTANCES override it for /s and /c.
+DEFAULT_INSTANCES = "https://6get.{domain}=10,https://4get.{domain}=7,https://8get.{domain}=5,https://9get.{domain}=4,https://5get.{domain}=3"
+# Web search URL template; {host} is the chosen instance and %s the encoded query.
 DEFAULT_SEARCH = "{host}/web?s=%s"
+# Autocomplete URL template, same placeholders as DEFAULT_SEARCH.
 DEFAULT_COMPLETE = "{host}/api/v1/ac?s=%s&scraper=auto"
+# How to pick among healthy instances.
 # failover (first healthy, default) | random (uniform) | weighted (by =N suffix, e.g. https://host=3) | ordered (by list position, first=N)
-BALANCE_MODE = "weighted"
+BALANCE_MODE = "failover"
+# Optional fallback list, used only when every primary instance is unhealthy. Same host=weight syntax.
+# SEARCH_FALLBACK_INSTANCES / COMPLETE_FALLBACK_INSTANCES override it for /s and /c.
+# FALLBACK_INSTANCES = "https://4get.searxng.site=3,https://search.ononoki.org=1"
+FALLBACK_INSTANCES = "https://7get.{domain}"
+# Milliseconds a health check result is cached before instances are probed again.
 CACHE_TTL = "60000"
+# Milliseconds to wait for one instance's health check before treating it as unhealthy.
 HEALTH_TIMEOUT = "2000"
 
 [observability.logs]

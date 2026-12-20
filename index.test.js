@@ -8,8 +8,8 @@ const base = {
   HEALTH_TIMEOUT: "2000"
 };
 
-async function redirect(mode, instances, random, down = []) {
-  const env = { ...base, BALANCE_MODE: mode, DEFAULT_INSTANCES: instances };
+async function redirect(mode, instances, random, down = [], overrides = {}) {
+  const env = { ...base, BALANCE_MODE: mode, DEFAULT_INSTANCES: instances, ...overrides };
   const originalFetch = globalThis.fetch;
   const originalRandom = Math.random;
 
@@ -58,4 +58,38 @@ test("ordered mode keeps the rank of instances after an unhealthy one", async ()
 test("unhealthy instances are never selected", async () => {
   const instances = "https://a-down.example.com=9,https://b-down.example.com=1";
   assert.equal(await redirect("weighted", instances, 0.1, ["https://a-down.example.com"]), "https://b-down.example.com/web?s=hello");
+});
+
+test("fallback is used only when every primary is unhealthy", async () => {
+  const primary = "https://a-pri-fb.example.com,https://b-pri-fb.example.com";
+  const fallbacks = { FALLBACK_INSTANCES: "https://a-fb.example.com" };
+  const bothDown = ["https://a-pri-fb.example.com", "https://b-pri-fb.example.com"];
+
+  assert.equal(await redirect("failover", primary, 0.5, bothDown, fallbacks), "https://a-fb.example.com/web?s=hello");
+  assert.equal(await redirect("failover", "https://healthy-pri-fb.example.com=1,https://b-pri-fb.example.com=9", 0.05, [], fallbacks), "https://healthy-pri-fb.example.com/web?s=hello");
+});
+
+test("fallback instances honor weights and balance mode", async () => {
+  const primary = "https://dead-wfb.example.com";
+  const down = [primary];
+  const fallbacks = { FALLBACK_INSTANCES: "https://a-wfb.example.com=3,https://b-wfb.example.com=1" };
+
+  assert.equal(await redirect("weighted", primary, 0.5, down, fallbacks), "https://a-wfb.example.com/web?s=hello");
+  assert.equal(await redirect("weighted", primary, 0.9, down, fallbacks), "https://b-wfb.example.com/web?s=hello");
+});
+
+test("SEARCH_FALLBACK_INSTANCES overrides the global fallback list", async () => {
+  const primary = "https://dead-sfb.example.com";
+
+  assert.equal(await redirect("failover", primary, 0.5, [primary], {
+    FALLBACK_INSTANCES: "https://global-sfb.example.com",
+    SEARCH_FALLBACK_INSTANCES: "https://search-sfb.example.com"
+  }), "https://search-sfb.example.com/web?s=hello");
+});
+
+test("last primary URL is used when primary and fallback are all down", async () => {
+  const primary = "https://a-lastfb.example.com,https://z-lastfb.example.com";
+  const down = ["https://a-lastfb.example.com", "https://z-lastfb.example.com", "https://f-lastfb.example.com"];
+
+  assert.equal(await redirect("failover", primary, 0.5, down, { FALLBACK_INSTANCES: "https://f-lastfb.example.com" }), "https://z-lastfb.example.com/web?s=hello");
 });
