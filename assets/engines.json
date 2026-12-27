@@ -17306,7 +17306,7 @@
     "ts": [
       "dbr"
     ],
-    "u": "https://danbooru.donmai.us/posts?tags={{{s}}}+rating:safe",
+    "u": "https://danbooru.donmai.us/posts?tags={{{s}}}+is:sfw",
     "c": "Multimedia",
     "sc": "Images"
   },
@@ -45300,7 +45300,7 @@
     "ts": [
       "lii"
     ],
-    "u": "https://www.law.cornell.edu/search/site/{{{s}}}",
+    "u": "https://www.law.cornell.edu/search/searchResultsForm.html?query={{{s}}}",
     "c": "Research",
     "sc": "Law"
   },
